@@ -31,3 +31,51 @@ test('маршруты различаются тренировкой и сохр
     }
   }
 });
+
+import {buildReview,isReviewRequest} from '../lib/review.js';
+import {getFinalCheck} from '../assets/final-check.js';
+
+test('Zico различает запрос разбора и просьбу выдать ответ', () => {
+  for (const text of ['что у меня неверно?', 'Где у меня ошибка?', 'Проверь мои ответы', 'В чём ошибка?', 'Что мне повторить?']) {
+    assert.ok(isReviewRequest(text));
+  }
+  assert.ok(!isReviewRequest('Что такое фишинг?'));
+  assert.ok(!isReviewRequest('Просто скажи букву'));
+  assert.match(buildReview(undefined, 'market'), /^Я пока не вижу/);
+});
+
+test('Zico проверяет действие и отметки и учитывает первую попытку', () => {
+  const situation = modules[0].cases.find(c => c.id === 'tg-original-entry');
+  const answer = {caseId: situation.id, choice: situation.correct, attempt: 1, correct: true};
+  const evidence = situation.evidence.filter(item => item[2]).map(item => item[0]);
+  const progress = {module: 'telegram', answers: [{...answer, evidence}], final: null, helpCount: 0};
+  assert.match(buildReview(progress, 'telegram'), /ошибок нет/);
+
+  progress.answers = [answer, {...answer, evidence, attempt: 2}];
+  const reply = buildReview(progress, 'telegram');
+  assert.match(reply, /Ситуация №1/);
+  assert.ok(reply.includes(situation.hint));
+  assert.ok(!reply.includes(situation.options.find(([id]) => id === situation.correct)[1]));
+  assert.equal(buildReview({...progress, answers: [{...answer, caseId: 'unknown'}]}, 'telegram'), null);
+  assert.equal(buildReview({...progress, answers: Array(13).fill(answer)}, 'telegram'), null);
+  assert.equal(buildReview(progress, 'market'), null);
+});
+
+test('Zico проверяет итоговые ответы всех модулей без публикации ключей', () => {
+  for (const {id} of modules) {
+    const {questions, pairs, matchingReview} = getFinalCheck(id);
+    const [q0, q1] = questions.map(question => question.options.map((_, i) => i));
+    const matching = pairs.map((_, i) => (i + 1) % pairs.length);
+    const progress = {module: id, answers: [], final: {q0, q1, pairs: matching}, helpCount: 0};
+    const reply = buildReview(progress, id);
+    for (const question of questions) {
+      assert.ok(reply.includes(question.title));
+      assert.ok(reply.includes(question.review));
+      assert.match(reply, /отметила лишние варианты/);
+      for (const key of question.key) assert.ok(!reply.includes(question.options[key]));
+    }
+    assert.ok(reply.includes(matchingReview));
+    assert.ok(reply.includes(`Пар с ошибкой ${pairs.length} из ${pairs.length}`));
+    assert.equal(buildReview({...progress, final: {...progress.final, q0: [999]}}, id), null);
+  }
+});
