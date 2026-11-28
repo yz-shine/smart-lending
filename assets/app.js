@@ -18,6 +18,21 @@ const head=(label,title,desc)=>`<section class="section-head"><div><span class="
 const moduleTitle=id=>getModule(id)?.title||'Доставка · исходный модуль';
 function toast(t){$('#toast').textContent=t;$('#toast').classList.add('show');setTimeout(()=>$('#toast').classList.remove('show'),3500)}
 async function api(path,body){const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,credentials:'same-origin'});let data;try{data=await r.json()}catch{throw Error('Сервер пока не подключён. Используй режим просмотра.')}if(!r.ok)throw Error(data.error||'Не удалось выполнить запрос.');return data}
+function browserProfileKey() {
+  const saved = read('zico.profile.browserKey', '');
+  if (typeof saved === 'string' && /^[a-f0-9]{64}$/.test(saved)) return saved;
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const key = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  if (!write('zico.profile.browserKey', key)) {
+    throw Error('Для входа разреши сохранение данных сайта в браузере.');
+  }
+  return key;
+}
+
+function rememberProfile() {
+  if (user && !demo) write('zico.profile.lastName', user.username);
+}
+
 function resultKey(){return 'zico.results.'+(demo?'demo':user?.id||'guest')}
 function chatKey() {
   return user && !demo ? 'zico.chat.' + user.id : null;
@@ -110,7 +125,8 @@ function enterCourse(){loadLocal();if(pendingModule){const id=pendingModule;pend
 function login() {
   main.innerHTML = head('Учебный курс', 'Вход по имени', 'Имя будет указано в итоговом отчёте.') + `<section class="panel login-card"><form id="auth-form">
     <label for="participant-name">Имя или учебное обозначение</label>
-    <input class="text-input" id="participant-name" name="name" required maxlength="32" autocomplete="off" placeholder="Например, Участница А">
+    <input class="text-input" id="participant-name" name="name" required maxlength="32" autocomplete="off" list="saved-profile-names" placeholder="Например, Участница А">
+    <datalist id="saved-profile-names"><option value="${esc(read('zico.profile.lastName', ''))}"></option></datalist>
     <div id="auth-error" class="error-text" role="alert"></div>
     <button class="button primary" type="submit">Войти</button>
   </form></section>`;
@@ -119,9 +135,10 @@ function login() {
     const button = event.target.querySelector('button');
     button.disabled = true;
     try {
-      const response = await api('auth', {action:'enter', name:$('#participant-name').value.trim()});
+      const response = await api('auth', {action:'enter', name:$('#participant-name').value.trim(), browserKey:browserProfileKey()});
       user = response.user;
       demo = false;
+      rememberProfile();
       enterCourse();
     } catch (error) {
       $('#auth-error').textContent = error.message;
@@ -242,7 +259,37 @@ feedback.setAttribute('tabindex', '-1');
 feedback.focus({preventScroll:true});
 window.scrollTo({top:scrollTop, behavior:'instant'});
 if (!run.answers.at(-1).correct) inviteChat();}}
-async function finish(){const result={...run,complete:true,finishedAt:new Date().toISOString(),questionCount:run.caseIds.length+run.finalCheck.count,firstScore:run.caseIds.filter(id=>run.answers.find(a=>a.caseId===id)?.correct).length+run.finalCheck.score,finalCorrect:run.answers.filter(a=>a.caseId===run.caseIds.at(-1)).at(-1)?.correct,chatCount:run.helpCount};delete result.order;localResults.unshift(result);write(resultKey(),localResults);run=null;if(!demo){try{const saved=await api('results',{result});Object.assign(result,saved.result,{synced:true});write(resultKey(),localResults)}catch{toast('Результат сохранён в браузере. Отправка на сервер пока не удалась.')}}resultsPage=0;location.hash='progress';render()}
+async function finish() {
+  const account = user;
+  const key = resultKey();
+  const result = {
+    ...run,
+    complete: true,
+    finishedAt: new Date().toISOString(),
+    questionCount: run.caseIds.length + run.finalCheck.count,
+    firstScore: run.caseIds.filter(id => run.answers.find(a => a.caseId === id)?.correct).length + run.finalCheck.score,
+    finalCorrect: run.answers.filter(a => a.caseId === run.caseIds.at(-1)).at(-1)?.correct,
+    chatCount: run.helpCount
+  };
+  delete result.order;
+  localResults.unshift(result);
+  write(key, localResults);
+  run = null;
+  if (!demo) {
+    try {
+      const saved = await api('results', {result});
+      if (user !== account) return;
+      Object.assign(result, saved.result, {synced:true});
+      write(key, localResults);
+    } catch {
+      if (user !== account) return;
+      toast('Результат сохранён в браузере. Отправка на сервер пока не удалась.');
+    }
+  }
+  resultsPage = 0;
+  location.hash = 'progress';
+  render();
+}
 
 const resultsPerPage = 5;
 let resultsPage = 0;
@@ -626,7 +673,10 @@ $('#logout-confirm').onclick = async () => {
   const button = $('#logout-confirm');
   button.disabled = true;
   try {
-    if (!demo) await api('auth', {action:'logout'});
+    if (!demo) {
+      rememberProfile();
+      await api('auth', {action:'logout', browserKey:browserProfileKey()});
+    }
     user = null;
     run = null;
     chat = [];
@@ -655,7 +705,7 @@ window.addEventListener('hashchange', () => {
   render();
 });
 let lastOriginal='';window.addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==document.querySelector('iframe')?.contentWindow||e.data?.type!=='delivery-result')return;const payload=e.data.payload;const sig=JSON.stringify(payload.final);if(sig===lastOriginal)return;lastOriginal=sig;write('zico.original.'+(user?.id||'guest'),payload);toast('Ответ исходного модуля сохранён в этом браузере. SVG можно скачать внутри модуля.');});
-async function init(){try{const d=await api('auth');cloudReady=d.ready;user=d.user||null;if(user)loadLocal()}catch{}render()}init();
+async function init(){try{const d=await api('auth');cloudReady=d.ready;user=d.user||null;if(user){rememberProfile();loadLocal()}}catch{}render()}init();
 
 const composeInput=$('#chat-input');function resizeCompose(){composeInput.style.height='auto';composeInput.style.height=Math.min(composeInput.scrollHeight,100)+'px'}composeInput.addEventListener('input',resizeCompose);composeInput.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();$('#chat-form').requestSubmit()}});$('#chat-form').addEventListener('submit',()=>requestAnimationFrame(resizeCompose));
 
