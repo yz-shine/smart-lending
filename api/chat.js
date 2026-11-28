@@ -15,6 +15,7 @@ import {
 } from '../lib/db.js';
 
 import { systemInstruction } from '../lib/prompt.js';
+import { isReviewRequest, buildReview } from '../lib/review.js';
 import { getModule } from '../assets/content.js';
 
 export default async function handler(req, res) {
@@ -25,7 +26,8 @@ export default async function handler(req, res) {
     const {
       text,
       history = [],
-      module: moduleId
+      module: moduleId,
+      progress
     } = req.body || {};
 
     const invalidHistory =
@@ -50,10 +52,12 @@ export default async function handler(req, res) {
       );
     }
 
+    const context = getModule(moduleId);
+    const review = isReviewRequest(text) ? buildReview(progress, context?.id) : null;
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     const model = process.env.GEMINI_MODEL?.trim();
 
-    if (!apiKey || !model) {
+    if (review === null && (!apiKey || !model)) {
       throw Object.assign(
         new Error(
           'Zico ещё не подключён к Gemini. ' +
@@ -68,8 +72,7 @@ export default async function handler(req, res) {
     await limit('chat-day:' + user.id, 30, 86400);
     await limit('chat-global', 150, 86400);
 
-    const context = getModule(moduleId);
-    const preparedReply = directReply(text);
+    const preparedReply = review ?? directReply(text);
     if (preparedReply) {
       await sql(
         'INSERT INTO zico_chat_events(user_id, module) VALUES($1, $2)',
