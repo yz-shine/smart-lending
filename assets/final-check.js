@@ -255,7 +255,17 @@ const checks = {
     ]
   }
 };
-export function getFinalCheck(moduleId) { return checks[moduleId] || {questions, pairs}; }
+// Что отмечать в вопросе: первый вопрос про безопасные действия, второй про подозрительные просьбы и детали.
+export const markHints = {
+  safe: 'Отметь только безопасные действия. Опасные варианты не отмечай.',
+  risk: 'Отметь только то, что вызывает сомнение. Безопасные действия не отмечай.',
+  weak: 'Отметь детали, которые сами по себе ничего не доказывают. Проверку через своё приложение не отмечай.'
+};
+const hintKind = (moduleId, i) => (moduleId === 'delivery' && i === 1) ? 'weak' : (i === 0 ? 'safe' : 'risk');
+export function getFinalCheck(moduleId) {
+  const base = checks[moduleId] || {questions, pairs};
+  return {...base, questions: base.questions.map((q, i) => ({...q, hint: markHints[hintKind(moduleId, i)]}))};
+}
 export function gradeFinalCheck(raw) {
   const moduleId = raw?.version === 2 ? raw.module : null;
   if (raw?.version === 2 && !checks[moduleId]) throw Object.assign(Error("Неизвестный модуль проверки."), {status:400});

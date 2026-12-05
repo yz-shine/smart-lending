@@ -36,6 +36,15 @@ function wrapText(context, value, width) {
   return lines;
 }
 
+function gapLines(question, chosen, line) {
+  const extra = chosen.filter(n => !question.key.includes(n)).map(n => question.options[n]);
+  const missed = question.key.filter(n => !chosen.includes(n)).map(n => question.options[n]);
+  return [
+    ...(extra.length ? [line('Лишние варианты: ' + extra.join('; '), 21, '#8a4224')] : []),
+    ...(missed.length ? [line('Пропущено: ' + missed.join('; '), 21, '#8a4224')] : [])
+  ];
+}
+
 function prepareReport(result, username, downloadedAt, context) {
   const {questions, pairs} = getFinalCheck(result.finalCheck?.version === 2 ? result.finalCheck.module : null);
   const attempts = result.answers || [];
@@ -96,7 +105,8 @@ function prepareReport(result, username, downloadedAt, context) {
         ...questions.flatMap((question, i) => [
           line(question.title, 22, '#112d21', 700),
           line('Выбрано: ' + result.finalCheck.multiple[i].map(n => question.options[n]).join('; ')),
-          line(result.finalCheck.correct[i] ? 'Верно' : 'Требуется пересмотр')
+          line(result.finalCheck.correct[i] ? 'Верно' : 'Требуется пересмотр'),
+          ...(result.finalCheck.correct[i] ? [] : gapLines(question, result.finalCheck.multiple[i], line))
         ]),
         line('Сопоставление', 22, '#112d21', 700),
         ...pairs.map(([situation], i) => line(situation + ' → ' + pairs[result.finalCheck.matching[i]][1])),

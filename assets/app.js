@@ -709,13 +709,19 @@ async function init(){try{const d=await api('auth');cloudReady=d.ready;user=d.us
 
 const composeInput=$('#chat-input');function resizeCompose(){composeInput.style.height='auto';composeInput.style.height=Math.min(composeInput.scrollHeight,100)+'px'}composeInput.addEventListener('input',resizeCompose);composeInput.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();$('#chat-form').requestSubmit()}});$('#chat-form').addEventListener('submit',()=>requestAnimationFrame(resizeCompose));
 
+function optionGaps(question, chosen) {
+  const extra = chosen.filter(n => !question.key.includes(n)).map(n => question.options[n]);
+  const missed = question.key.filter(n => !chosen.includes(n)).map(n => question.options[n]);
+  return [extra.length ? 'Лишнее: ' + esc(extra.join(', ')) + '.' : '', missed.length ? 'Пропущено: ' + esc(missed.join(', ')) + '.' : ''].filter(Boolean).join(' ');
+}
+
 function showFinalCheck() {
   const {questions, pairs} = getFinalCheck(run.module);
   main.innerHTML = head('Итоговая проверка', getModule(run.module).title, 'Ответь на три задания. Каждый верный ответ добавит один балл.');
   const form = document.createElement('form');
   form.className = 'panel quick-check';
   form.innerHTML = `
-    ${questions.map((question, i) => `<fieldset><legend>${question.title}</legend><p class="small muted">Отметь все подходящие варианты.</p>
+    ${questions.map((question, i) => `<fieldset><legend>${question.title}</legend><p class="small muted">${question.hint}</p>
       ${question.options.map((option, j) => `<label class="option"><input type="checkbox" name="q${i}" value="${j}"> ${option}</label>`).join('')}
     </fieldset>`).join('')}
     <fieldset><legend>Сопоставь ситуацию со способом проверки</legend>
@@ -791,7 +797,8 @@ function showFinalCheck() {
       <ol>${questions.map((question, i) => `<li><strong>${esc(question.title)}</strong>
         <p>${run.finalCheck.correct[i] ? 'Верно.' : 'Требуется пересмотр.'}
         Выбрано: ${esc(run.finalCheck.multiple[i].map(n => question.options[n]).join(', '))}.
-        Подходят: ${esc(question.key.map(n => question.options[n]).join(', '))}.</p></li>`).join('')}
+        Подходят: ${esc(question.key.map(n => question.options[n]).join(', '))}.
+        ${run.finalCheck.correct[i] ? '' : optionGaps(question, run.finalCheck.multiple[i])}</p></li>`).join('')}
       <li><strong>Сопоставление</strong><ul>${pairs.map(([situation, expected], i) => `<li>${esc(situation)}.
         ${run.finalCheck.matching[i] === i ? 'Верно.' : 'Выбрано: ' + esc(pairs[run.finalCheck.matching[i]][1]) + '. Подходит:'}
         ${esc(expected)}.</li>`).join('')}</ul></li></ol>
